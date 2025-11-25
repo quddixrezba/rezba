@@ -1,0 +1,182 @@
+import React, { useState, useEffect } from 'react';
+import Hero from './components/Hero';
+import IdeaGenerator from './components/IdeaGenerator';
+import Footer from './components/Footer';
+import Cart from './components/Cart';
+import Auth from './components/Auth';
+import Profile from './components/Profile';
+import Techniques from './components/Techniques';
+import Checkout from './components/Checkout';
+import { X, ShoppingBag, LayoutGrid, User as UserIcon } from 'lucide-react';
+import { Product, User, Order, DeliveryDetails } from './types';
+
+const STORAGE_KEYS = {
+  USERS_DB: 'quddix_live_store_users',
+  SESSION: 'quddix_live_store_session',
+  GUEST_CART: 'quddix_live_store_guest_cart',
+};
+
+const App: React.FC = () => {
+  const [isCatalogOpen, setIsCatalogOpen] = useState(false);
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  
+  const [cartItems, setCartItems] = useState<Product[]>([]);
+  const [user, setUser] = useState<User | null>(null);
+
+  const persistUser = (updatedUser: User) => {
+    setUser(updatedUser);
+    localStorage.setItem(STORAGE_KEYS.SESSION, JSON.stringify(updatedUser));
+    const dbStr = localStorage.getItem(STORAGE_KEYS.USERS_DB);
+    const db = dbStr ? JSON.parse(dbStr) : {};
+    db[updatedUser.email] = updatedUser;
+    localStorage.setItem(STORAGE_KEYS.USERS_DB, JSON.stringify(db));
+  };
+
+  const persistGuestCart = (items: Product[]) => {
+    localStorage.setItem(STORAGE_KEYS.GUEST_CART, JSON.stringify(items));
+  };
+
+  useEffect(() => {
+    const sessionStr = localStorage.getItem(STORAGE_KEYS.SESSION);
+    if (sessionStr) {
+      try {
+        const sessionUser = JSON.parse(sessionStr);
+        const dbStr = localStorage.getItem(STORAGE_KEYS.USERS_DB);
+        const db = dbStr ? JSON.parse(dbStr) : {};
+        let freshUser = db[sessionUser.email] || db[sessionUser.email.toLowerCase()];
+        
+        if (!freshUser) {
+           freshUser = sessionUser;
+           db[freshUser.email] = freshUser;
+           localStorage.setItem(STORAGE_KEYS.USERS_DB, JSON.stringify(db));
+        }
+        setUser(freshUser);
+        setCartItems(freshUser.cart || []);
+      } catch (e) {
+        localStorage.removeItem(STORAGE_KEYS.SESSION);
+      }
+    } else {
+      const guestCartStr = localStorage.getItem(STORAGE_KEYS.GUEST_CART);
+      if (guestCartStr) setCartItems(JSON.parse(guestCartStr));
+    }
+  }, []);
+
+  const addToCart = (product: Product) => {
+    const newCart = [...cartItems, product];
+    setCartItems(newCart);
+    if (user) persistUser({ ...user, cart: newCart });
+    else persistGuestCart(newCart);
+    setIsCartOpen(true);
+  };
+
+  const removeFromCart = (id: string) => {
+    const newCart = cartItems.filter(item => item.id !== id);
+    setCartItems(newCart);
+    if (user) persistUser({ ...user, cart: newCart });
+    else persistGuestCart(newCart);
+  };
+
+  const processOrder = (deliveryDetails: DeliveryDetails) => {
+    if (cartItems.length === 0) return;
+    const newOrder: Order = {
+        id: Math.random().toString(36).substr(2, 9).toUpperCase(),
+        date: new Date().toISOString(),
+        items: [...cartItems],
+        total: cartItems.reduce((acc, item) => acc + item.price, 0),
+        status: 'processing',
+        delivery: deliveryDetails
+    };
+
+    if (user) {
+        const updatedUser: User = { ...user, orders: [...(user.orders || []), newOrder], cart: [] };
+        persistUser(updatedUser);
+        setIsProfileOpen(true);
+    } else {
+        setCartItems([]);
+        localStorage.removeItem(STORAGE_KEYS.GUEST_CART);
+        alert('Спасибо за заказ! Детали отправлены на вашу почту.');
+    }
+    setIsCheckoutOpen(false);
+    setCartItems([]);
+  };
+
+  const handleLogin = (userFromAuth: User) => {
+    const dbStr = localStorage.getItem(STORAGE_KEYS.USERS_DB);
+    const db = dbStr ? JSON.parse(dbStr) : {};
+    const freshUser = db[userFromAuth.email] || db[userFromAuth.email.toLowerCase()] || userFromAuth;
+    const mergedCart = [...(freshUser.cart || []), ...cartItems];
+    persistUser({ ...freshUser, cart: mergedCart });
+    setCartItems(mergedCart);
+    localStorage.removeItem(STORAGE_KEYS.GUEST_CART);
+    setIsAuthOpen(false);
+  };
+
+  const handleLogout = () => {
+    if (window.confirm('Вы действительно хотите выйти из аккаунта?')) {
+      localStorage.removeItem(STORAGE_KEYS.SESSION);
+      setUser(null);
+      setCartItems([]);
+      setIsProfileOpen(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-pattern text-quddix-text overflow-x-hidden flex flex-col relative">
+      <div className="fixed top-[-20%] left-[-10%] w-[70vw] h-[70vw] bg-quddix-red/5 blur-[150px] rounded-full pointer-events-none z-0"></div>
+      <div className="fixed bottom-[-10%] right-[-10%] w-[40vw] h-[40vw] bg-quddix-red/5 blur-[120px] rounded-full pointer-events-none z-0"></div>
+
+      <Auth isOpen={isAuthOpen} onClose={() => setIsAuthOpen(false)} onLogin={handleLogin} />
+      {user && <Profile isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} user={user} onLogout={handleLogout} />}
+      <Checkout isOpen={isCheckoutOpen} onClose={() => setIsCheckoutOpen(false)} items={cartItems} total={cartItems.reduce((acc, item) => acc + item.price, 0)} currentUser={user} onSubmit={processOrder} />
+      
+      {isCatalogOpen && (
+        <div className="fixed inset-0 z-[60] bg-quddix-black/98 backdrop-blur-xl flex flex-col animate-fade-in overflow-hidden">
+          <button onClick={() => setIsCatalogOpen(false)} className="absolute top-6 right-6 z-50 text-quddix-muted hover:text-white transition-colors bg-quddix-black/50 p-2 rounded-full border border-quddix-gray/30">
+            <X size={24} />
+          </button>
+          <Techniques onAddToCart={addToCart} />
+        </div>
+      )}
+
+      <Cart isOpen={isCartOpen} onClose={() => setIsCartOpen(false)} items={cartItems} onRemove={removeFromCart} onCheckout={() => { setIsCartOpen(false); setIsCheckoutOpen(true); }} />
+
+      <header className="fixed w-full top-0 z-40 bg-quddix-black/80 backdrop-blur-md border-b border-quddix-red/10">
+        <div className="max-w-7xl mx-auto px-6 h-24 flex items-center justify-between">
+          <div className="flex items-center gap-4 select-none cursor-pointer group" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+            <div className="w-8 h-8 border border-quddix-red/60 flex items-center justify-center rotate-45 group-hover:bg-quddix-red group-hover:border-quddix-red transition-all duration-500">
+                <div className="w-1.5 h-1.5 bg-white -rotate-45"></div>
+            </div>
+            <div className="flex flex-col">
+                <span className="tracking-[0.25em] font-bold text-xl text-white uppercase leading-none mb-1 group-hover:text-quddix-red transition-colors duration-300">QUDDIX</span>
+                <span className="tracking-[0.2em] font-light text-[10px] text-quddix-red uppercase leading-none opacity-80">Резьба по дереву</span>
+            </div>
+          </div>
+          <nav className="flex items-center gap-6 md:gap-8">
+            <button onClick={() => setIsCatalogOpen(true)} className="flex items-center gap-2 text-xs md:text-sm font-bold uppercase tracking-[0.15em] text-white hover:text-quddix-red transition-colors hidden md:flex group">
+              <LayoutGrid size={16} /> <span>Каталог</span>
+            </button>
+            <div className="h-6 w-[1px] bg-quddix-gray/30 mx-2 hidden md:block"></div>
+            <button onClick={() => user ? setIsProfileOpen(true) : setIsAuthOpen(true)} className="text-white hover:text-quddix-red transition-colors p-2 flex items-center gap-2">
+              <UserIcon size={20} />
+              {user && <span className="text-[10px] uppercase font-bold tracking-wider hidden lg:block text-quddix-muted">{user.name}</span>}
+            </button>
+            <button onClick={() => setIsCartOpen(true)} className="relative text-white hover:text-quddix-red transition-colors p-2">
+              <ShoppingBag size={20} />
+              {cartItems.length > 0 && <span className="absolute -top-1 -right-1 w-4 h-4 bg-quddix-red text-[10px] flex items-center justify-center text-white rounded-full font-bold shadow-md">{cartItems.length}</span>}
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <main className="flex-grow pt-20 relative z-10">
+        <Hero onCatalogClick={() => setIsCatalogOpen(true)} />
+      </main>
+      <IdeaGenerator />
+      <Footer />
+    </div>
+  );
+};
+export default App;
